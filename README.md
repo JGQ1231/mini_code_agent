@@ -179,5 +179,3 @@ python -m src.code_agent "解释Pydantic的作用"
 本项目为个人学习用途，遵循 MIT 协议（待补充）。
 
 ---
-
-文档全部输出完毕。README 直接复制覆盖项目根目录的 `README.md` 即可。需要我把这份 README 一起落到本地并教你按之前约定的顺序做 Git 首次提交吗？
