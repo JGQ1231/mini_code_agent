@@ -15,7 +15,7 @@ class LLMClient:
         self.model = os.getenv("LLM_MODEL","deepseek-chat")
 
     def chat(self,user_question:str)->BaseAnswer:
-        system_prompt=""""
+        system_prompt="""
         你是一个专业的编程助手。请严格返回JSON格式，不要多余文字、不要markdown标记。
         json必须包含两个key：
         - summary: 一句话总结回答
