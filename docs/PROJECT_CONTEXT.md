@@ -152,15 +152,15 @@ python -m src.code_agent "解释 Pydantic 的作用"
 | 密钥不进 Git（`.env` 在 `.gitignore`） | ✅ 已验证 |
 | 单元测试 | ❌ 不存在（`tests/` 只有一个占位文件） |
 | CI | ❌ 不存在 |
-| 运行截图 | ❌ README 引用 `docs/screenshots/v0.1.png`，文件缺失 |
+| 运行截图 | ✅ 已补 `docs/screenshots/v0.1.png`（文件已存在，待提交） |
 
-### 3.6 已知缺陷（v0.2 待修，代码级）
+### 3.6 已知缺陷（v0.2 待修：4 条代码缺陷 + 1 条文档修正）
 
 这些是读代码发现的真实问题，不是文档里写的「已知限制」：
 
 1. **`system_prompt=""""` 多了一个引号**——四个引号开头会让弹进 prompt 的首字符是一个 `"`。不影响功能，但属于脏字符，应改为 `"""`。
 2. **`llm_client = LLMClient()` 在模块导入期执行**——意味着任何 `import cli` 都会立刻构建 OpenAI client；一旦后续加 `version` 子命令，在没有密钥的机器上连 `--help` 都可能报错。应改为懒加载（放进 `ask()` 内部或 provider 工厂）。
-3. **`tests/__init___.py` 文件名错**（三个下划线），正确是 `__init__.py`。当前不影响运行只是因为测试根本没写。
+3. **已解决**：`tests/__init__.py` 存在且命名正确，只是整个 `tests/` 目录尚未提交。原「文件名是三个下划线」的说法不再成立，此处只留记录。
 4. **异常被统一包成 `RuntimeError`**——配置错误、网络错误、格式错误全糊在一起，排障粒度为零，这是 v0.2 加日志的直接动因。
 5. **`response_format` 之外没有兜底解析**——模型偶尔仍会带 ```json 围栏，`model_validate_json` 会直接抛 ValidationError，目前没有清洗步骤。
 
@@ -258,7 +258,7 @@ python -m src.code_agent "解释 Pydantic 的作用"
 | 版本 | 主题 | 新增技术点（≤2） | 核心产出 | 状态 |
 |---|---|---|---|---|
 | v0.1 | 基础闭环 | Typer / Pydantic / dotenv / Rich | CLI 调 LLM，结构化返回 | ✅ 已封版 |
-| v0.2 | 工程底座 | logging + 异常分层 | `version` / `ask` 双子命令、日志落文件、三类错误区分、修 3.6 全部缺陷 | ⬜ 下一步 |
+| v0.2 | 工程底座 | logging + 异常分层 | `version` / `ask` 双子命令、日志落文件、三类错误区分、修 3.6 的 4 条代码缺陷 + 1 条文档修正 | ⬜ 下一步 |
 | v0.3 | Agent 骨架 | LangGraph + Function Calling | `read_file` 工具，Agent 自主决定是否调用 | ⬜ |
 | v0.4 | 会话记忆 | JSON/SQLite 持久化 | 多轮上下文、`history` 查看/清空、重启不丢 | ⬜ |
 | v0.5 | 多模型 | ABC/Protocol 抽象 | `BaseLLM` 统一 `chat()`，改 env 换厂商 | ⬜ |
@@ -274,7 +274,7 @@ python -m src.code_agent "解释 Pydantic 的作用"
 
 | 版本 | 验收标准 |
 |---|---|
-| v0.2 | `python -m src.code_agent version` 输出版本号；`... ask "问题"` 正常；`logs/` 下生成按天分文件日志；网络错误/配置错误/格式错误提示文案不同；3.6 的五条缺陷全部修掉 |
+| v0.2 | `python -m src.code_agent version` 输出版本号；`... ask "问题"` 正常；`logs/` 下生成按天分文件日志；网络错误/配置错误/格式错误提示文案不同；3.6 的 4 条代码缺陷 + 1 条文档修正全部完成 |
 | v0.3 | Agent 对「读一下 README 讲了什么」会自动调 `read_file`，对「解释什么是 Pydantic」不调工具；工具调用链路在日志里可见 |
 | v0.4 | 连续问「它刚才说的第二点再展开」，模型能引用上文；关闭终端重开，`history` 仍能看到上一轮；`history --clear` 能清空 |
 | v0.5 | 只改 `.env` 的 `LLM_PROVIDER`，从 DeepSeek 切到另一个兼容厂商，`cli.py` / `llm.py` 业务代码零改动 |
@@ -307,7 +307,7 @@ python -m src.code_agent "解释 Pydantic 的作用"
 mini_code_agent/
 ├── src/code_agent/        # 源码（5 个文件，分层见 4.1）
 ├── dev-log/               # 版本开发复盘，vX.Y.md
-├── docs/                  # architecture.md / faq.md / PROJECT_CONTEXT.md / CONTEXT_OPS.md / screenshots/
+├── docs/                  # architecture.md / faq.md / PROJECT_CONTEXT.md / STATE.md / screenshots/
 ├── notes/                 # 单项技术笔记，typer.md / pydantic.md / dotenv.md / python-package.md
 ├── logs/                  # 运行日志（v0.2 新增，gitignore）
 ├── tests/                 # 单元测试（v0.9）
@@ -334,7 +334,6 @@ mini_code_agent/
 | `README.md` | 是什么、怎么跑、版本进度、截图，≤80 行 | 面试官 |
 | `CHANGELOG.md` | 倒序版本清单，只写结果不写过程 | 使用者 |
 | `docs/PROJECT_CONTEXT.md` | 本文，AI 交接用 | AI |
-| `docs/CONTEXT_OPS.md` | 多对话上下文管理手册 | 自己 |
 
 ### 7.4 封版流程（每版固定动作）
 
@@ -370,7 +369,7 @@ mini_code_agent/
 | 无多轮对话 | v0.4 解决 |
 | 无日志 | v0.2 解决 |
 | 无测试 | v0.9 解决 |
-| 无截图 | 待补 `docs/screenshots/v0.1.png` |
+| 无截图 | ✅ 已补 `docs/screenshots/v0.1.png`，待提交 |
 | CHANGELOG v0.1 日期 | 待补（打 tag 当天） |
 | 开源协议 | 待定（README 现写「MIT，待补充」） |
 | 隐私自查 | 仓库转公开前必须全量检查文档/注释/截图，剔除姓名学号手机号；提交邮箱用 GitHub 匿名转发地址 |
@@ -421,7 +420,7 @@ mini_code_agent/
 | 该不该引入某个库 | 5.2（不在表里的就是要商量） |
 | 提交信息怎么写 | 7.2 |
 | 面试怎么讲这个项目 | 2.2 / 2.5 / 4.3 / 6.3 |
-| 学习和开发的节奏怎么排 | 6.4 / `docs/CONTEXT_OPS.md` |
+| 学习和开发的节奏怎么排 | 6.4 |
 
 ---
 
@@ -429,6 +428,7 @@ mini_code_agent/
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| v2.1 | 2026-12-04 | 修正 tests 缺陷状态与 v0.1 截图状态；删除已移除的 `docs/CONTEXT_OPS.md` 三处引用；v0.2 缺陷口径统一为「4 条代码缺陷 + 1 条文档修正」 |
 | v2.0 | 2026-11-13 | 重构为可直接粘贴的交接书；补真实代码细节与代码级缺陷；统一冲突的双路线图；新增 AI 协作准则 |
 | v1.0 | 2026-10 底 | 初版交接书（v0.1 收尾时） |
 
