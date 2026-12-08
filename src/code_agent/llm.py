@@ -1,7 +1,9 @@
 import os
+import time
 from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import ValidationError
+from .log import create_logger
 from .schemas import BaseAnswer
 
 load_dotenv()
@@ -15,12 +17,18 @@ class LLMClient:
         self.model = os.getenv("LLM_MODEL","deepseek-chat")
 
     def chat(self,user_question:str)->BaseAnswer:
+        # 每次进来取一次 logger：工厂里有判重，第二次只是拿回同一个对象，不会重复挂 handler
+        logger = create_logger(__name__)
+
         system_prompt="""
         你是一个专业的编程助手。请严格返回JSON格式，不要多余文字、不要markdown标记。
         json必须包含两个key：
         - summary: 一句话总结回答
         - content: 详细回答正文
         """
+
+        # perf_counter 是单调的高精度计时器，专门用来量耗时；time.time() 会被系统校时影响，可能算出负数
+        started_at = time.perf_counter()
 
         try:
             response = self.client.chat.completions.create(
@@ -35,6 +43,25 @@ class LLMClient:
 
             result_text=response.choices[0].message.content
             result =BaseAnswer.model_validate_json(result_text)
+
+            elapsed = time.perf_counter() - started_at
+
+            # usage 可能是 None（有的厂商或代理不返回用量），取不到就记 0，不能让它把一次成功的调用变成报错
+            if response.usage is None:
+                prompt_tokens = 0
+                completion_tokens = 0
+            else:
+                prompt_tokens = response.usage.prompt_tokens
+                completion_tokens = response.usage.completion_tokens
+
+            logger.info(
+                "模型=%s 耗时=%.2f秒 prompt_tokens=%d completion_tokens=%d",
+                self.model,
+                elapsed,
+                prompt_tokens,
+                completion_tokens,
+            )
+
             return result
 
         except ValidationError as e:
