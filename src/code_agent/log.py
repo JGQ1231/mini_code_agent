@@ -1,9 +1,16 @@
 import logging
 import os
+from datetime import datetime
 
-# 日志目录和文件名按运行目录算；本项目约定必须在项目根目录执行（见 PROJECT_CONTEXT 3.4）
+# 日志目录按运行目录算；本项目约定必须在项目根目录执行（见 PROJECT_CONTEXT 3.4）
 LOG_DIR = "logs"
-LOG_FILE = os.path.join(LOG_DIR, "app.log")
+
+
+def _today_log_file() -> str:
+    # 函数名前面的下划线表示只给本模块内部用，外面只该调 create_logger
+    # 文件名按进程启动那一刻的日期算：命令行一次就退出，不存在跨午夜还在写旧文件的情况
+    day = datetime.now().strftime("%Y%m%d")
+    return os.path.join(LOG_DIR, "app-" + day + ".log")
 
 
 def create_logger(name: str) -> logging.Logger:
@@ -20,7 +27,7 @@ def create_logger(name: str) -> logging.Logger:
     formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 
     # 编码必须显式指定 utf-8：Windows 上 FileHandler 默认用系统编码（GBK），遇到 GBK 编不了的字符会直接抛 UnicodeEncodeError
-    file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
+    file_handler = logging.FileHandler(_today_log_file(), encoding="utf-8")
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
 
