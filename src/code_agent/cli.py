@@ -5,6 +5,8 @@ from .llm import LLMClient
 
 app = typer.Typer(help="Mini Code Agent - 本地代码智能助手")
 console = Console()
+# 错误单独走 stderr：Rich 15 的 Console.print() 已经删掉了 err 参数，只能靠 stderr=True 的 Console 区分输出流
+err_console = Console(stderr=True)
 
 @app.command()
 def ask(question: str = typer.Argument(..., help="要提问的问题")):
@@ -17,7 +19,7 @@ def ask(question: str = typer.Argument(..., help="要提问的问题")):
         console.print("\n[bold green]详细内容：[/bold green]")
         console.print(answer.content)
     except RuntimeError as e:
-        console.print(f"[bold red]错误：[/bold red] {e}", err=True)
+        err_console.print(f"[bold red]错误：[/bold red] {e}")
         raise typer.Exit(code=1)
 
 @app.command()
