@@ -27,6 +27,13 @@ class LLMClient:
         - content: 详细回答正文
         """
 
+        # debug 只记请求概要，不记问题原文：日志会长期留存，原文可能含代码或隐私，体积也不可控
+        logger.debug(
+            "准备请求：模型=%s 问题长度=%d",
+            self.model,
+            len(user_question),
+        )
+
         # perf_counter 是单调的高精度计时器，专门用来量耗时；time.time() 会被系统校时影响，可能算出负数
         started_at = time.perf_counter()
 
@@ -64,9 +71,12 @@ class LLMClient:
 
             return result
 
+        # 出错先记 error 再原样抛出：日志是给排障看的，用户看到哪句提示由 cli 那头决定
         except ValidationError as e:
+            logger.error("模型返回格式不符合要求：%s", e)
             raise RuntimeError(f"大模型返回格式不符合要求: {e}")
         except Exception as e:
+            logger.error("调用大模型失败：%s", e)
             raise RuntimeError(f"调用大模型失败: {str(e)}")
 
 
