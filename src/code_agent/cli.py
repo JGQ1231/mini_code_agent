@@ -1,5 +1,6 @@
 import typer
 from rich.console import Console
+from . import __version__
 from .llm import LLMClient
 
 app = typer.Typer(help="Mini Code Agent - 本地代码智能助手")
@@ -19,8 +20,7 @@ def ask(question: str = typer.Argument(..., help="要提问的问题")):
         console.print(f"[bold red]错误：[/bold red] {e}", err=True)
         raise typer.Exit(code=1)
 
-def main():
-    app()
-
-if __name__ == "__main__":
-    main()
+@app.command()
+def version() -> None:
+    # 版本号只从 __init__.py 的 __version__ 读，以后改版本只改一处
+    console.print(__version__)
