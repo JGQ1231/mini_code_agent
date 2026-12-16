@@ -22,10 +22,10 @@
 项目：mini_code_agent —— 本地 CLI AI 编程助手，逐版本演进为面向代码库的研发 Agent。
 身份：计算机专业大三学生，目标 AI 应用开发 / AI Agent 方向实习（寒假投递，主投字节 App Infra、华为鲲鹏）。
 理念：项目驱动、干中学。70% 时间写项目，30% 学当前卡住的技术点；一个版本最多引入 2 个新技术点。
-当前：v0.1 已封版（tag v0.1），仓库 https://github.com/JGQ1231/mini_code_agent
+当前：v0.2 代码完成，待重写验收后打 tag v0.2，仓库 https://github.com/JGQ1231/mini_code_agent
 技术栈（已用）：Python 3.10+ / Typer / Rich / Pydantic v2 / python-dotenv / openai SDK（接 DeepSeek）
 架构：三层单向依赖 —— schemas.py（数据层）← llm.py（业务层）← cli.py（交互层）
-入口：python -m src.code_agent "问题"（必须在项目根目录、必须激活 venv）
+入口：python -m src.code_agent ask "问题"（另有 version 子命令；必须在项目根目录、必须激活 venv）
 规范：Conventional Commits（feat/fix/docs/refactor/test/chore）；每版打 tag；每版补 dev-log + CHANGELOG + README
 回答我的问题时：不要重复确认已知信息；不要一次性甩全量代码；先给思路和取舍，再给最小可运行片段。
 ```
@@ -63,28 +63,29 @@
 
 ---
 
-## 3. 当前真实状态（v0.1 封版）
+## 3. 当前真实状态（v0.2 代码完成，待打 tag）
 
 ### 3.1 版本信息
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.1 |
-| tag | `v0.1` |
-| 提交数 | 2（`feat:` 代码 + `docs:` 文档，分开提交） |
+| 版本 | v0.2 |
+| tag | 待打（`/rewrite chat()` 验收通过后） |
+| 提交数 | v0.2 期间 10 次代码提交（feat / fix / refactor）+ 1 次文档收口 |
 | 仓库 | https://github.com/JGQ1231/mini_code_agent |
 | 分支 | `master`（单分支直提；GitHub 默认已改为 `main`，本地仍是 `master`，暂不统一） |
-| 已知缺陷 | 见 3.6 |
+| 已知缺陷 | 无，3.6 四条已全部清零 |
 
-### 3.2 代码清单（全部 5 个 py 文件）
+### 3.2 代码清单（全部 6 个 py 文件）
 
 | 文件 | 层 | 职责 |
 |---|---|---|
-| `src/code_agent/__init__.py` | — | 空文件，包标记 |
+| `src/code_agent/__init__.py` | — | 包标记 + `__version__ = "0.2.0"`，版本号唯一来源 |
 | `src/code_agent/__main__.py` | 入口 | `from .cli import app`，使 `python -m src.code_agent` 可启动 |
 | `src/code_agent/schemas.py` | 数据层 | Pydantic 模型 `BaseAnswer`（`summary` / `content`） |
-| `src/code_agent/llm.py` | 业务层 | `LLMClient` 封装；读 env、调接口、校验、异常包装 |
-| `src/code_agent/cli.py` | 交互层 | Typer `ask` 命令、Rich 输出、`typer.Exit` |
+| `src/code_agent/llm.py` | 业务层 | `LLMClient`；三类异常、剥围栏、耗时与 token 日志 |
+| `src/code_agent/log.py` | 横切 | `create_logger()` 工厂，按天落文件 |
+| `src/code_agent/cli.py` | 交互层 | `version` / `ask` 双子命令、Rich 输出、`err_console`、退出码 |
 
 ### 3.3 关键实现细节（不是概括，是现状）
 
@@ -97,72 +98,134 @@ class BaseAnswer(BaseModel):
 
 ```python
 # llm.py 骨架
-load_dotenv()                                   # 模块级执行，import 时即生效
+load_dotenv()                                    # import 时读取 .env
+
+class ConfigError(Exception): ...                # 配置问题 -> 退出码 3
+class NetworkError(Exception): ...               # 网络/服务端问题 -> 退出码 4
+class FormatError(Exception): ...                # 返回结构不对 -> 退出码 5
+
+def strip_json_fence(raw: str) -> tuple[str, bool]:
+    # 剥掉 ```json 围栏，返回（可解析文本, 是否剥过）
+    ...
 
 class LLMClient:
     def __init__(self):
-        self.client = OpenAI(api_key=os.getenv("LLM_API_KEY"),
-                             base_url=os.getenv("LLM_BASE_URL"))
+        api_key = os.getenv("LLM_API_KEY")
+        if not api_key:                          # 自己判空，不依赖 SDK 的报错文案
+            raise ConfigError("没有找到 LLM_API_KEY，请检查项目根目录的 .env")
+        self.client = OpenAI(api_key=api_key, base_url=os.getenv("LLM_BASE_URL"))
         self.model = os.getenv("LLM_MODEL", "deepseek-chat")
 
     def chat(self, user_question: str) -> BaseAnswer:
-        # system prompt 要求「严格返回 JSON，含 summary / content 两个 key」
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[{"role": "system", "content": system_prompt},
-                      {"role": "user", "content": user_question}],
-            temperature=0.1,                     # 压低随机性
-            response_format={"type": "json_object"}   # 强制 JSON 模式
-        )
-        return BaseAnswer.model_validate_json(response.choices[0].message.content)
-        # except ValidationError -> RuntimeError("大模型返回格式不符合要求")
-        # except Exception      -> RuntimeError("调用大模型失败")
+        logger = create_logger(__name__)         # 每次进来取一次，工厂内判重
+        logger.debug("准备请求：模型=%s 问题长度=%d", self.model, len(user_question))
+
+        started_at = time.perf_counter()         # 单调高精度计时器
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "system", "content": system_prompt},
+                          {"role": "user", "content": user_question}],
+                temperature=0.1,                 # 压低随机性
+                response_format={"type": "json_object"}   # 强制 JSON 模式
+            )
+            cleaned, stripped = strip_json_fence(response.choices[0].message.content)
+            if stripped:
+                logger.warning("模型返回带了 markdown 围栏，已自动剥掉")
+            result = BaseAnswer.model_validate_json(cleaned)
+            # 记 info：模型名 / 耗时 / token；usage 为 None 时记 0
+            logger.info("模型=%s 耗时=%.2f秒 prompt_tokens=%d completion_tokens=%d", ...)
+            return result
+        except ValidationError as e:
+            raise FormatError("模型返回不是约定的 JSON 结构") from e
+        except (AuthenticationError, PermissionDeniedError) as e:
+            raise ConfigError("API Key 无效或没有权限 ...") from e
+        except APITimeoutError as e:             # 必须写在 APIConnectionError 之前
+            raise NetworkError("请求超时，请稍后重试") from e
+        except APIConnectionError as e:
+            raise NetworkError("无法连接到服务，请检查网络或代理") from e
+        except APIStatusError as e:
+            raise NetworkError("服务暂时不可用，请稍后重试") from e
+        except Exception as e:
+            raise RuntimeError(f"调用大模型失败: {e}") from e
+```
+
+```python
+# log.py 骨架
+def create_logger(name: str) -> logging.Logger:
+    logger = logging.getLogger(name)
+    if logger.handlers:                  # 同名 Logger 全局唯一，不判重会重复挂 handler
+        return logger
+    os.makedirs("logs", exist_ok=True)
+    handler = logging.FileHandler(_today_log_file(), encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s"))
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)       # 阈值：只落文件，控制台不接
+    logger.propagate = False             # 不让日志再往 root 传
+    return logger
 ```
 
 ```python
 # cli.py 骨架
 app = typer.Typer(help="Mini Code Agent - 本地代码智能助手")
-llm_client = LLMClient()            # 模块级实例化
+console = Console()
+err_console = Console(stderr=True)       # 错误走 stderr（Rich 15 已无 err 参数）
 
 @app.command()
 def ask(question: str = typer.Argument(..., help="要提问的问题")):
-    # Rich 打印「正在思考中…」-> 调 chat() -> 打印 summary / content
-    # except RuntimeError -> 红色错误 + raise typer.Exit(code=1)
+    try:
+        llm_client = LLMClient()         # 放进 try：缺密钥时抛 ConfigError 才能被接住
+        answer = llm_client.chat(question)
+        # Rich 打印 summary / content
+    except ConfigError as e:  err_console.print(...); raise typer.Exit(code=3)
+    except NetworkError as e: err_console.print(...); raise typer.Exit(code=4)
+    except FormatError as e:  err_console.print(...); raise typer.Exit(code=5)
+    except RuntimeError as e: err_console.print(...); raise typer.Exit(code=1)
+
+@app.command()
+def version() -> None:
+    console.print(__version__)           # 版本号只从 __init__.py 读
 ```
 
 ### 3.4 运行方式
 
-```bash
+```powershell
 # 必须在项目根目录，且已激活 venv
 python -m venv venv
-venv\Scripts\activate          # Windows
+.\venv\Scripts\Activate.ps1    # Windows PowerShell
 pip install -r requirements.txt
-copy .env.example .env         # 然后填入真实 LLM_API_KEY
-python -m src.code_agent "解释 Pydantic 的作用"
+Copy-Item .env.example .env    # 然后填入真实 LLM_API_KEY
+python -m src.code_agent version
+python -m src.code_agent ask "解释 Pydantic 的作用"
 ```
 
 配置项：`LLM_API_KEY` / `LLM_BASE_URL`（默认 `https://api.deepseek.com/v1`）/ `LLM_MODEL`（默认 `deepseek-chat`）。
+
+退出码：`0` 成功 / `1` 未知错误 / `2` 命令用法错误（框架占用）/ `3` 配置 / `4` 网络 / `5` 格式。日志在 `logs/app-YYYYMMDD.log`。
 
 ### 3.5 已验证 / 未验证
 
 | 项 | 状态 |
 |---|---|
 | 命令行能发起提问并拿到结构化结果 | ✅ 已验证 |
-| Pydantic 能拦住格式异常并转成友好报错 | ✅ 已验证 |
+| `version` 输出 `0.2.0`；`ask` 正常；不带 `ask` 报用法错误 | ✅ 已验证 |
+| Pydantic 能拦住格式异常并转成友好报错 | ✅ 已验证（v0.2 修掉 Rich bug 后才真正跑通） |
+| 配置 / 网络 / 格式三类文案与退出码 3 / 4 / 5 | ✅ 已验证 |
+| 日志按天落文件，含模型名 / 耗时 / token | ✅ 已验证 |
 | 密钥不进 Git（`.env` 在 `.gitignore`） | ✅ 已验证 |
-| 单元测试 | ❌ 不存在（`tests/` 只有一个占位文件） |
+| 单元测试 | ❌ 不存在（留给 v0.9） |
 | CI | ❌ 不存在 |
-| 运行截图 | ✅ 已补 `docs/screenshots/v0.1.png`（文件已存在，待提交） |
+| 运行截图 | ✅ `docs/screenshots/v0.1.png` |
 
-### 3.6 已知缺陷（v0.2 待修：4 条代码缺陷 + 1 条文档修正）
+### 3.6 已修复缺陷（v0.2 留档）
 
-这些是读代码发现的真实问题，不是文档里写的「已知限制」：
+这些是 v0.1 读代码发现的真实问题，v0.2 已全部处理，留档便于回看：
 
-1. **`system_prompt=""""` 多了一个引号**——四个引号开头会让弹进 prompt 的首字符是一个 `"`。不影响功能，但属于脏字符，应改为 `"""`。
-2. **`llm_client = LLMClient()` 在模块导入期执行**——意味着任何 `import cli` 都会立刻构建 OpenAI client；一旦后续加 `version` 子命令，在没有密钥的机器上连 `--help` 都可能报错。应改为懒加载（放进 `ask()` 内部或 provider 工厂）。
-3. **已解决**：`tests/__init__.py` 存在且命名正确，只是整个 `tests/` 目录尚未提交。原「文件名是三个下划线」的说法不再成立，此处只留记录。
-4. **异常被统一包成 `RuntimeError`**——配置错误、网络错误、格式错误全糊在一起，排障粒度为零，这是 v0.2 加日志的直接动因。
-5. **`response_format` 之外没有兜底解析**——模型偶尔仍会带 ```json 围栏，`model_validate_json` 会直接抛 ValidationError，目前没有清洗步骤。
+1. ✅ **`system_prompt=""""` 四引号**：改为三引号，prompt 首字符不再混入 `"`。
+2. ✅ **`llm_client = LLMClient()` 模块级实例化**：移进 `ask()` 的 `try`，`import` 期不再构造 client；无 `.env` 机器上 `--help` / `version` 可用。
+3. ✅ **`tests/__init__.py` 命名**：本来就叫对了，当时只是目录未提交，现已提交，不构成缺陷。
+4. ✅ **异常统一包成 `RuntimeError`**：拆成 `ConfigError` / `NetworkError` / `FormatError`，退出码 3 / 4 / 5，`RuntimeError` 只兜未知错误。
+5. ✅ **没有围栏兜底解析**：新增纯函数 `strip_json_fence`，解析前先剥围栏，剥过记 warning；剥不动照旧抛 `FormatError`。
 
 ---
 
@@ -207,7 +270,7 @@ python -m src.code_agent "解释 Pydantic 的作用"
 
 ## 5. 技术栈
 
-### 5.1 已用（v0.1）
+### 5.1 已用（v0.2）
 
 | 技术 | 作用 | 需要能讲清的点 |
 |---|---|---|
@@ -219,12 +282,12 @@ python -m src.code_agent "解释 Pydantic 的作用"
 | openai SDK | 调模型 | OpenAI 兼容协议、`response_format=json_object`、`temperature` |
 | venv / pip | 环境 | 依赖隔离、`requirements.txt` |
 | Git | 版本 | 语义化提交、tag、`.gitignore` |
+| logging（标准库） | 分级日志 | Logger / Handler / Formatter、级别阈值、`propagate`、按天分文件 |
 
 ### 5.2 规划引入
 
 | 技术 | 版本 | 用途 | 学习重点 |
 |---|---|---|---|
-| logging | v0.2 | 分级日志 | Logger/Handler/Formatter、日志落文件、耗时与 token 记录 |
 | LangGraph | v0.3 | Agent 编排 | State、Node、Edge、条件边、循环上限 |
 | Function Calling | v0.3 | 工具调用 | tools schema、tool_calls 回传、多轮 tool 消息闭环 |
 | JSON / SQLite | v0.4 | 会话持久化 | 序列化、schema 迁移、并发写 |
@@ -258,8 +321,8 @@ python -m src.code_agent "解释 Pydantic 的作用"
 | 版本 | 主题 | 新增技术点（≤2） | 核心产出 | 状态 |
 |---|---|---|---|---|
 | v0.1 | 基础闭环 | Typer / Pydantic / dotenv / Rich | CLI 调 LLM，结构化返回 | ✅ 已封版 |
-| v0.2 | 工程底座 | logging + 异常分层 | `version` / `ask` 双子命令、日志落文件、三类错误区分、修 3.6 的 4 条代码缺陷 + 1 条文档修正 | ⬜ 下一步 |
-| v0.3 | Agent 骨架 | LangGraph + Function Calling | `read_file` 工具，Agent 自主决定是否调用 | ⬜ |
+| v0.2 | 工程底座 | logging + 异常分层 | `version` / `ask` 双子命令、日志落文件、三类错误区分、修 3.6 的 4 条代码缺陷 + 1 条文档修正 | 🟡 代码完成，待 tag |
+| v0.3 | Agent 骨架 | LangGraph + Function Calling | `read_file` 工具，Agent 自主决定是否调用 | ⬜ 下一步 |
 | v0.4 | 会话记忆 | JSON/SQLite 持久化 | 多轮上下文、`history` 查看/清空、重启不丢 | ⬜ |
 | v0.5 | 多模型 | ABC/Protocol 抽象 | `BaseLLM` 统一 `chat()`，改 env 换厂商 | ⬜ |
 | v0.6 | 文本 RAG | Chroma + Embedding | `ingest` 入库 + `ask --rag` 检索问答 | ⬜ |
@@ -305,10 +368,10 @@ python -m src.code_agent "解释 Pydantic 的作用"
 
 ```text
 mini_code_agent/
-├── src/code_agent/        # 源码（5 个文件，分层见 4.1）
+├── src/code_agent/        # 源码（6 个文件，分层见 4.1）
 ├── dev-log/               # 版本开发复盘，vX.Y.md
 ├── docs/                  # architecture.md / faq.md / PROJECT_CONTEXT.md / STATE.md / screenshots/
-├── notes/                 # 单项技术笔记，typer.md / pydantic.md / dotenv.md / python-package.md
+├── notes/                 # 单项技术笔记，typer.md / pydantic.md / dotenv.md / python-package.md / logging.md / exceptions.md
 ├── logs/                  # 运行日志（v0.2 新增，gitignore）
 ├── tests/                 # 单元测试（v0.9）
 ├── .env / .env.example / .gitignore / CHANGELOG.md / README.md / requirements.txt
@@ -367,10 +430,12 @@ mini_code_agent/
 | 项 | 状态 |
 |---|---|
 | 无多轮对话 | v0.4 解决 |
-| 无日志 | v0.2 解决 |
+| 无日志 | ✅ v0.2 已解决 |
 | 无测试 | v0.9 解决 |
-| 无截图 | ✅ 已补 `docs/screenshots/v0.1.png`，待提交 |
-| CHANGELOG v0.1 日期 | 待补（打 tag 当天） |
+| 无截图 | ✅ 已补 `docs/screenshots/v0.1.png` |
+| CHANGELOG v0.1 日期 | ✅ 已补（2026-10-29） |
+| 日志级别写死 | v0.2 遗留，后续改为环境变量控制 |
+| 日志无清理策略 | v0.2 遗留，按天分文件但不会自动删除 |
 | 开源协议 | 待定（README 现写「MIT，待补充」） |
 | 隐私自查 | 仓库转公开前必须全量检查文档/注释/截图，剔除姓名学号手机号；提交邮箱用 GitHub 匿名转发地址 |
 
@@ -428,6 +493,7 @@ mini_code_agent/
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| v2.2 | 2026-12-16 | v0.2 文档收口：状态、代码清单、实现细节、缺陷留档、路线图状态、已知限制全量对齐 |
 | v2.1 | 2026-12-04 | 修正 tests 缺陷状态与 v0.1 截图状态；删除已移除的 `docs/CONTEXT_OPS.md` 三处引用；v0.2 缺陷口径统一为「4 条代码缺陷 + 1 条文档修正」 |
 | v2.0 | 2026-11-13 | 重构为可直接粘贴的交接书；补真实代码细节与代码级缺陷；统一冲突的双路线图；新增 AI 协作准则 |
 | v1.0 | 2026-10 底 | 初版交接书（v0.1 收尾时） |

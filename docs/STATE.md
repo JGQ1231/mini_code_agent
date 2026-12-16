@@ -1,11 +1,12 @@
 # 当前状态
 
-- 版本：v0.1 已封版（tag `v0.1`），即将进入 v0.2
-- 本版目标（v0.2）：退出 Typer 单命令模式 + 分级日志 + 三类异常区分
-- 已完成：v0.1 全流程闭环，文档体系补齐
-- 进行中：v0.2 文档口径已修正（未动 src）；工作区 4 项未提交（截图补录、tests/、本批文档），等一次文档 commit 后开 T1
+- 版本：v0.2 代码完成，待重写验收通过后打 tag `v0.2`；下一版 v0.3
+- 本版目标（v0.3）：LangGraph + Function Calling，做一个能自主决定是否调用 `read_file` 的 Agent
+- 已完成：v0.2 双子命令 / 分级日志 / 异常三分；3.6 遗留缺陷全部清零
+- 进行中：无
 - 卡点：无
-- 下一步：修 `llm.py` 模块级实例化 client（PROJECT_CONTEXT 3.6 第 2 条），再加 `version` 子命令
-- 待补：CHANGELOG v0.1 日期；v0.1 截图已补（`docs/screenshots/v0.1.png`，待提交）
-- 最近修正：v0.2 缺陷口径统一为「4 条代码缺陷 + 1 条文档修正」；清掉 CONTEXT_OPS 悬空引用；执行手册改为 PowerShell 语法
-- 更新时间：2026-12-04
+- 下一步：按 `PROJECT_CONTEXT` 6.3 的 v0.3 验收标准，先定 State / Node / Edge 的最小骨架
+- 待补：无（v0.1 截图、CHANGELOG v0.1 日期已补齐）
+- 相关笔记：异常机制见 `notes/exceptions.md`，日志细节见 `notes/logging.md`
+- 最近修正：文档体系按 v0.2 实际实现全量对齐（README / CHANGELOG / faq / architecture / PROJECT_CONTEXT）
+- 更新时间：2026-12-16

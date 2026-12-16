@@ -1,16 +1,18 @@
 # 架构设计文档
-> 基于 mini_code_agent v0.1 版本，说明项目分层结构、模块职责边界、技术选型逻辑与设计原则，作为后续版本迭代的架构基线。
+> 基于 mini_code_agent v0.2 版本，说明项目分层结构、模块职责边界、技术选型逻辑与设计原则，作为后续版本迭代的架构基线。
 
 ## 1. 我用到的代码
 ### 项目目录结构
 ```text
 mini_code_agent/
 ├── src/code_agent/
-│   ├── __init__.py
+│   ├── __init__.py    # 包标记 + __version__
 │   ├── __main__.py    # 包启动入口
-│   ├── cli.py         # 交互层：命令行入口
-│   ├── llm.py         # 业务层：大模型调用封装
+│   ├── cli.py         # 交互层：命令注册、输出、退出码
+│   ├── llm.py         # 业务层：模型调用、异常分类、剥围栏
+│   ├── log.py         # 横切：日志工厂，按天落文件
 │   └── schemas.py     # 数据层：结构体定义
+├── logs/              # 运行日志（gitignore）
 ├── .env
 ├── .env.example
 ├── .gitignore
@@ -20,10 +22,13 @@ mini_code_agent/
 ### 分层调用关系（代码示意）
 ```python
 # cli.py 调用 llm.py（交互层 → 业务层）
-from .llm import LLMClient
+from .llm import ConfigError, FormatError, LLMClient, NetworkError
 
 # llm.py 调用 schemas.py（业务层 → 数据层）
 from .schemas import BaseAnswer
+
+# cli.py 与 llm.py 都可以用 log.py（横切基础设施，不参与三层单向依赖）
+from .log import create_logger
 ```
 
 ### 包启动入口
@@ -49,8 +54,16 @@ if __name__ == "__main__":
 3. **包结构设计**
     所有源码放在 `src/code_agent` 包下，通过 `__init__.py` 标记为 Python 包，统一用 `-m` 模块方式启动。好处是模块导入规范、相对导入清晰，后续新增模块（如 rag、agent）可以直接在包内扩展，目录结构不会混乱。
 
-4. **异常封装设计**
-    底层的网络异常、格式校验异常，统一在 llm.py 中包装为 `RuntimeError` 抛出，上层 cli 只需要捕获通用运行时错误，不用感知底层具体异常类型，降低了层与层之间的耦合。
+4. **异常分层设计（v0.2 重做）**
+    v0.1 把所有错误统一包成 `RuntimeError`，上层无法区分「密钥错」「断网」「模型乱回」。v0.2 在 llm.py 定义三个业务异常：`ConfigError` / `NetworkError` / `FormatError`，分别对应退出码 3 / 4 / 5，`RuntimeError` 只作为未知错误的兜底（退出码 1）。
+    关键取舍：**交互层不 import openai 的异常类**，SDK 细节由业务层处理掉，将来换厂商 `cli.py` 零改动。
+    另一个细节：`except` 里 `APITimeoutError` 必须写在 `APIConnectionError` 之前——前者是后者的子类，写反了超时会被连接分支截走，日志里就再也分不清「超时」和「连不上」。
+
+5. **日志设计（v0.2 新增）**
+    - 标准库 `logging`，不引入第三方
+    - 工厂函数 `create_logger(name)`：先 `makedirs` 建目录、判空防重复挂 handler、`propagate = False` 防重复输出
+    - 只配 FileHandler，按天分文件 `logs/app-YYYYMMDD.log`；控制台继续由 Rich 独占，避免两套输出抢同一个终端
+    - 级别只用于文件过滤，不用于终端；当前写死 DEBUG，后续改为环境变量控制
 
 ## 3. 踩坑
 ### 坑1：包结构不规范导致相对导入失效
@@ -79,7 +92,7 @@ ImportError: attempted relative import with no known parent package
 #### 原因
 架构分层没问题，但 CLI 层的命令数量触发了框架的隐式行为，属于交互层的框架特性坑，不影响底层架构。
 #### 解决
-v0.2 新增第二条子命令即可退出单命令模式，底层业务代码无需修改，体现了分层解耦的优势。
+v0.2 新增 `version` 子命令后退出单命令模式，底层业务代码无需修改，体现了分层解耦的优势。
 
 ## 4. 参考
 - Python 包结构规范：Python 官方文档 模块与包

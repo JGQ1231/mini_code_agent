@@ -57,8 +57,8 @@ Error: Got unexpected extra argument(s) (解释Pydantic的作用)
 v0.1 版本只注册了 `ask` 一个命令，触发了 Typer 的单命令模式。此时 `ask` 不会被识别为子命令，而是被当作 `question` 参数的值，后续输入的问题文本就变成了多余参数。
 
 ### 解决
-- 临时方案：去掉命令名，直接执行 `python -m src.code_agent "解释Pydantic的作用"`
-- 长期方案：新增第二条子命令（如 `version`），Typer 会自动退出单命令模式，恢复 `ask` 子命令用法。
+- 临时方案（v0.1）：去掉命令名，直接执行 `python -m src.code_agent "解释Pydantic的作用"`
+- 长期方案（v0.2 已落地）：新增 `version` 子命令后 Typer 自动退出单命令模式，现在必须写 `python -m src.code_agent ask "问题"`。
 
 ## 4. 参考
 - Typer 官方文档：[https://typer.tiangolo.com/](https://typer.tiangolo.com/)

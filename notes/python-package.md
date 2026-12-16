@@ -22,11 +22,12 @@ from rich.console import Console
 from .llm import LLMClient
 ```
 
-### 正确启动命令（bash）
+### 正确启动命令（PowerShell）
 
-```
-# 项目根目录下执行，以模块方式启动
-python -m src.code_agent "解释Pydantic的作用"
+```powershell
+# 项目根目录下执行，以模块方式启动（v0.2 起必须带子命令）
+python -m src.code_agent ask "解释Pydantic的作用"
+python -m src.code_agent version
 ```
 
 ### 错误启动方式（直接运行文件）
