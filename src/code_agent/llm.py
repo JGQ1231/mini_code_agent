@@ -1,7 +1,16 @@
 import os
 import time
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    AuthenticationError,
+    BadRequestError,
+    NotFoundError,
+    OpenAI,
+    PermissionDeniedError,
+)
 from pydantic import ValidationError
 from .log import create_logger
 from .schemas import BaseAnswer
@@ -31,10 +40,32 @@ def strip_json_fence(raw: str) -> tuple[str, bool]:
     return cleaned, True
 
 
+# 三类错误分开定义：cli 靠类型决定提示文案和退出码，不用去猜异常里的字符串
+class ConfigError(Exception):
+    # 配置问题：密钥缺失或无效、模型名或接口地址写错
+    pass
+
+
+class NetworkError(Exception):
+    # 网络或服务端问题：连不上、超时、限流、服务端 5xx
+    pass
+
+
+class FormatError(Exception):
+    # 模型返回的内容不符合约定的 JSON 结构
+    pass
+
+
 class LLMClient:
     def __init__(self):
+        api_key = os.getenv("LLM_API_KEY")
+
+        # 自己先判空，不依赖 SDK 的报错文案：文案会随版本改，我们的判断不能跟着失效
+        if not api_key:
+            raise ConfigError("没有找到 LLM_API_KEY，请检查项目根目录的 .env")
+
         self.client = OpenAI(
-            api_key=os.getenv("LLM_API_KEY"),
+            api_key=api_key,
             base_url=os.getenv("LLM_BASE_URL"),
         )
         self.model = os.getenv("LLM_MODEL","deepseek-chat")
@@ -100,12 +131,41 @@ class LLMClient:
 
             return result
 
-        # 出错先记 error 再原样抛出：日志是给排障看的，用户看到哪句提示由 cli 那头决定
+        # 出错统一先记 error 再分类抛出：日志给排障看，用户看到哪句提示由 cli 那头决定
+        # raise ... from e 把原始异常挂在原因链上，日志和 traceback 里还能追到根因
         except ValidationError as e:
             logger.error("模型返回格式不符合要求：%s", e)
-            raise RuntimeError(f"大模型返回格式不符合要求: {e}")
+            raise FormatError("模型返回不是约定的 JSON 结构") from e
+
+        except (AuthenticationError, PermissionDeniedError) as e:
+            logger.error("鉴权失败：%s", e)
+            raise ConfigError("API Key 无效或没有权限，请检查 .env 里的 LLM_API_KEY") from e
+
+        except NotFoundError as e:
+            logger.error("接口地址不存在：%s", e)
+            raise ConfigError("接口地址不存在，请检查 .env 里的 LLM_BASE_URL") from e
+
+        except BadRequestError as e:
+            logger.error("请求被拒绝：%s", e)
+            raise ConfigError("请求被拒绝，多半是模型名写错，请检查 .env 里的 LLM_MODEL") from e
+
+        # 顺序有讲究：APITimeoutError 是 APIConnectionError 的子类，必须写在父类前面，否则会被父类先接走
+        except APITimeoutError as e:
+            logger.error("请求超时：%s", e)
+            raise NetworkError("请求超时，请稍后重试") from e
+
+        except APIConnectionError as e:
+            logger.error("连接失败：%s", e)
+            raise NetworkError("无法连接到服务，请检查网络或代理") from e
+
+        # 剩下的状态码错误（限流 429、服务端 5xx、409/422 等）统一按"服务暂时不可用"处理
+        except APIStatusError as e:
+            logger.error("服务端返回错误状态：%s", e)
+            raise NetworkError("服务暂时不可用，请稍后重试") from e
+
+        # 兜底：不硬塞进上面三类，免得把代码 bug 说成网络问题
         except Exception as e:
             logger.error("调用大模型失败：%s", e)
-            raise RuntimeError(f"调用大模型失败: {str(e)}")
+            raise RuntimeError(f"调用大模型失败: {e}") from e
 
 
