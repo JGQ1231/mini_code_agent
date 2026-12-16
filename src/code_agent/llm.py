@@ -8,6 +8,29 @@ from .schemas import BaseAnswer
 
 load_dotenv()
 
+
+# 剥掉模型返回外面那层 markdown 围栏：有的模型即使要求了 json_object，还是会返回 ```json ... ``` 这种包裹，
+# 直接拿去 model_validate_json 会抛 ValidationError。第二个返回值告诉调用方"这次到底剥没剥"，用来决定打不打 warning
+def strip_json_fence(raw: str) -> tuple[str, bool]:
+    # 先去掉首尾空白：围栏前后经常各带一个换行
+    text = raw.strip()
+
+    if not text.startswith("```"):
+        return raw, False
+
+    # 确认有围栏才往下走：按行拆开，第一行是开头的 ``` 或 ```json，最后一行通常是对称的收尾 ```
+    lines = text.splitlines()
+    lines = lines[1:]
+
+    if lines and lines[-1].strip() == "```":
+        lines = lines[:-1]
+
+    cleaned = "\n".join(lines)
+
+    # 剥不动（比如只有开头没有结尾）也照样返回，交给后面的 JSON 校验去报格式错误，这里不装作成功
+    return cleaned, True
+
+
 class LLMClient:
     def __init__(self):
         self.client = OpenAI(
@@ -49,7 +72,13 @@ class LLMClient:
             )
 
             result_text=response.choices[0].message.content
-            result =BaseAnswer.model_validate_json(result_text)
+
+            # 解析前先剥一次围栏：剥过就说明模型没完全按格式返回，但这次还能救回来，记 warning 而不是 error
+            cleaned_text, stripped = strip_json_fence(result_text)
+            if stripped:
+                logger.warning("模型返回带了 markdown 围栏，已自动剥掉")
+
+            result =BaseAnswer.model_validate_json(cleaned_text)
 
             elapsed = time.perf_counter() - started_at
 
