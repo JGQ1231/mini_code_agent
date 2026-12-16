@@ -22,7 +22,7 @@
 项目：mini_code_agent —— 本地 CLI AI 编程助手，逐版本演进为面向代码库的研发 Agent。
 身份：计算机专业大三学生，目标 AI 应用开发 / AI Agent 方向实习（寒假投递，主投字节 App Infra、华为鲲鹏）。
 理念：项目驱动、干中学。70% 时间写项目，30% 学当前卡住的技术点；一个版本最多引入 2 个新技术点。
-当前：v0.2 代码完成，待重写验收后打 tag v0.2，仓库 https://github.com/JGQ1231/mini_code_agent
+当前：v0.2 已封版（tag v0.2），仓库 https://github.com/JGQ1231/mini_code_agent
 技术栈（已用）：Python 3.10+ / Typer / Rich / Pydantic v2 / python-dotenv / openai SDK（接 DeepSeek）
 架构：三层单向依赖 —— schemas.py（数据层）← llm.py（业务层）← cli.py（交互层）
 入口：python -m src.code_agent ask "问题"（另有 version 子命令；必须在项目根目录、必须激活 venv）
@@ -63,14 +63,14 @@
 
 ---
 
-## 3. 当前真实状态（v0.2 代码完成，待打 tag）
+## 3. 当前真实状态（v0.2 封版）
 
 ### 3.1 版本信息
 
 | 项 | 值 |
 |---|---|
 | 版本 | v0.2 |
-| tag | 待打（`/rewrite chat()` 验收通过后） |
+| tag | `v0.2` |
 | 提交数 | v0.2 期间 10 次代码提交（feat / fix / refactor）+ 1 次文档收口 |
 | 仓库 | https://github.com/JGQ1231/mini_code_agent |
 | 分支 | `master`（单分支直提；GitHub 默认已改为 `main`，本地仍是 `master`，暂不统一） |
@@ -321,7 +321,7 @@ python -m src.code_agent ask "解释 Pydantic 的作用"
 | 版本 | 主题 | 新增技术点（≤2） | 核心产出 | 状态 |
 |---|---|---|---|---|
 | v0.1 | 基础闭环 | Typer / Pydantic / dotenv / Rich | CLI 调 LLM，结构化返回 | ✅ 已封版 |
-| v0.2 | 工程底座 | logging + 异常分层 | `version` / `ask` 双子命令、日志落文件、三类错误区分、修 3.6 的 4 条代码缺陷 + 1 条文档修正 | 🟡 代码完成，待 tag |
+| v0.2 | 工程底座 | logging + 异常分层 | `version` / `ask` 双子命令、日志落文件、三类错误区分、修 3.6 的 4 条代码缺陷 + 1 条文档修正 | ✅ 已封版 |
 | v0.3 | Agent 骨架 | LangGraph + Function Calling | `read_file` 工具，Agent 自主决定是否调用 | ⬜ 下一步 |
 | v0.4 | 会话记忆 | JSON/SQLite 持久化 | 多轮上下文、`history` 查看/清空、重启不丢 | ⬜ |
 | v0.5 | 多模型 | ABC/Protocol 抽象 | `BaseLLM` 统一 `chat()`，改 env 换厂商 | ⬜ |
